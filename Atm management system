@@ -1,0 +1,267 @@
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <string>
+#include <iomanip>
+#include <ctime>
+#include <cstring> // <-- add this line
+using namespace std;
+
+// ------------------ Utility: Get Current Time ------------------
+string currentTime() {
+    time_t now = time(0);
+    char *dt = ctime(&now);
+    dt[strlen(dt) - 1] = '\0'; // remove newline
+    return string(dt);
+}
+
+// ------------------ Account Class ------------------
+class Account {
+private:
+    string name;
+    int accountNumber;
+    int pin;
+    double balance;
+
+public:
+    Account(string n = "", int accNo = 0, int p = 0000, double b = 0.0) {
+        name = n;
+        accountNumber = accNo;
+        pin = p;
+        balance = b;
+    }
+
+    bool checkPIN(int enteredPIN) {
+        return enteredPIN == pin;
+    }
+
+    void changePIN(int newPIN) {
+        pin = newPIN;
+        cout << "\nPIN changed successfully!\n";
+    }
+
+    void deposit(double amount) {
+        balance += amount;
+        cout << "\nAmount Deposited Successfully!\n";
+    }
+
+    bool withdraw(double amount) {
+        if (amount > balance) {
+            cout << "\nInsufficient Balance!\n";
+            return false;
+        }
+        balance -= amount;
+        cout << "\nAmount Withdrawn Successfully!\n";
+        return true;
+    }
+
+    bool transfer(Account &receiver, double amount) {
+        if (amount > balance) {
+            cout << "\nNot enough balance to transfer!\n";
+            return false;
+        }
+        balance -= amount;
+        receiver.balance += amount;
+        cout << "\nTransfer Successful!\n";
+        return true;
+    }
+
+    double getBalance() { return balance; }
+    int getAccountNumber() { return accountNumber; }
+    string getName() { return name; }
+
+    void saveToFile() {
+        ofstream file(to_string(accountNumber) + ".txt");
+        if (file.is_open()) {
+            file << name << endl
+                 << accountNumber << endl
+                 << pin << endl
+                 << balance << endl;
+            file.close();
+        }
+    }
+
+    void loadFromFile() {
+        ifstream file(to_string(accountNumber) + ".txt");
+        if (file.is_open()) {
+            file >> name >> accountNumber >> pin >> balance;
+            file.close();
+        }
+    }
+};
+
+// ------------------ Transaction Class ------------------
+class Transaction {
+private:
+    vector<string> history;
+
+public:
+    void addRecord(string record) {
+        string entry = "[" + currentTime() + "] " + record;
+        history.push_back(entry);
+        if (history.size() > 50) history.erase(history.begin()); // limit history
+    }
+
+    void showMiniStatement() {
+        cout << "\n----- Last 5 Transactions -----\n";
+        if (history.empty()) {
+            cout << "No transactions yet.\n";
+        } else {
+            int start = (history.size() > 5) ? history.size() - 5 : 0;
+            for (int i = start; i < history.size(); ++i) {
+                cout << history[i] << endl;
+            }
+        }
+        cout << "-------------------------------\n";
+    }
+
+    void saveToFile(int accNo) {
+        ofstream file(to_string(accNo) + "_history.txt");
+        for (string &record : history)
+            file << record << endl;
+        file.close();
+    }
+
+    void loadFromFile(int accNo) {
+        ifstream file(to_string(accNo) + "_history.txt");
+        string line;
+        while (getline(file, line))
+            history.push_back(line);
+        file.close();
+    }
+};
+
+// ------------------ ATM Class ------------------
+class ATM : public Account {
+private:
+    Account *userAccount;
+    Transaction transactionHistory;
+    vector<Account> *allAccounts;
+
+public:
+    ATM(Account *acc, vector<Account> *accounts) {
+        userAccount = acc;
+        allAccounts = accounts;
+        transactionHistory.loadFromFile(userAccount->getAccountNumber());
+    }
+
+    void menu() {
+        int choice;
+        do {
+            cout << "\n===== ATM MENU =====";
+            cout << "\n1. Check Balance";
+            cout << "\n2. Deposit";
+            cout << "\n3. Withdraw";
+            cout << "\n4. Transfer Money";
+            cout << "\n5. Change PIN";
+            cout << "\n6. Mini Statement";
+            cout << "\n7. Exit";
+            cout << "\nEnter choice: ";
+            cin >> choice;
+
+            switch (choice) {
+                case 1:
+                    cout << "\nBalance: ₹" << fixed << setprecision(2) << userAccount->getBalance() << endl;
+                    transactionHistory.addRecord("Checked Balance");
+                    break;
+
+                case 2: {
+                    double amt;
+                    cout << "Enter amount to deposit: ₹";
+                    cin >> amt;
+                    userAccount->deposit(amt);
+                    transactionHistory.addRecord("Deposited ₹" + to_string((int)amt));
+                    break;
+                }
+
+                case 3: {
+                    double amt;
+                    cout << "Enter amount to withdraw: ₹";
+                    cin >> amt;
+                    if (userAccount->withdraw(amt))
+                        transactionHistory.addRecord("Withdrew ₹" + to_string((int)amt));
+                    break;
+                }
+
+                case 4: {
+                    int recvAcc;
+                    double amt;
+                    cout << "Enter receiver account number: ";
+                    cin >> recvAcc;
+                    cout << "Enter amount to transfer: ₹";
+                    cin >> amt;
+
+                    bool found = false;
+                    for (auto &acc : *allAccounts) {
+                        if (acc.getAccountNumber() == recvAcc) {
+                            if (userAccount->transfer(acc, amt)) {
+                                transactionHistory.addRecord("Transferred ₹" + to_string((int)amt) + " to " + acc.getName());
+                            }
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) cout << "\nAccount not found!\n";
+                    break;
+                }
+
+                case 5: {
+                    int newPIN;
+                    cout << "Enter new PIN: ";
+                    cin >> newPIN;
+                    userAccount->changePIN(newPIN);
+                    transactionHistory.addRecord("Changed PIN");
+                    break;
+                }
+
+                case 6:
+                    transactionHistory.showMiniStatement();
+                    break;
+
+                case 7:
+                    cout << "\nSaving data...\n";
+                    userAccount->saveToFile();
+                    transactionHistory.saveToFile(userAccount->getAccountNumber());
+                    cout << "Thank you for using ATM!\n";
+                    break;
+
+                default:
+                    cout << "\nInvalid Option!\n";
+            }
+
+        } while (choice != 7);
+    }
+};
+
+// ------------------ Main ------------------
+int main() {
+    vector<Account> accounts = {
+        Account("ShlokKakkar", 1001, 1234, 5000),
+        Account("AaravMehta", 1002, 5678, 3000),
+        Account("RiyaSharma", 1003, 4321, 10000)
+    };
+
+    int accNo, pin;
+    cout << "===== Welcome to ATM =====\n";
+    cout << "Enter Account Number: ";
+    cin >> accNo;
+    cout << "Enter PIN: ";
+    cin >> pin;
+
+    bool found = false;
+    for (auto &acc : accounts) {
+        if (acc.getAccountNumber() == accNo && acc.checkPIN(pin)) {
+            acc.loadFromFile(); // load saved data
+            cout << "\nLogin Successful! Welcome " << acc.getName() << "!\n";
+            ATM atm(&acc, &accounts);
+            atm.menu();
+            found = true;
+            break;
+        }
+    }
+
+    if (!found)
+        cout << "\nInvalid Account Number or PIN!\n";
+
+    return 0;
+}
